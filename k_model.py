@@ -206,7 +206,7 @@ class Attention(nn.Module):
         if attention_mask is not None:
             key_padding_mask = attention_mask[:, None, None, :].to(dtype=torch.bool)
 
-        # 根据是否支持Flash Attention，选择实现方式。
+        # 根据是否支持Flash Attention，选择实现方式。⭐
         if self.flash:
             # 使用Flash Attention。
             if key_padding_mask is not None:
@@ -240,7 +240,7 @@ class Attention(nn.Module):
             scores = self.attn_dropout(scores)
             output = torch.matmul(scores, xv)
 
-        # 恢复时间维度并合并头。
+        # 恢复时间维度并合并头。 tensor.contiguous()，把张量变成内存连续的布局。
         output = output.transpose(1, 2).contiguous().view(bsz, seqlen, -1)
 
         # 最终投影回残差流。
@@ -333,7 +333,7 @@ class Transformer(PreTrainedModel):
         # 输出层
         self.output = nn.Linear(args.dim, args.vocab_size, bias=False)
 
-        # 将词嵌入层的权重与输出层的权重共享
+        # 将词嵌入层的权重与输出层的权重共享m
         self.tok_embeddings.weight = self.output.weight 
 
         # 预计算相对位置嵌入的频率
@@ -361,10 +361,11 @@ class Transformer(PreTrainedModel):
                 torch.nn.init.zeros_(module.bias)
         elif isinstance(module, nn.Embedding):
             torch.nn.init.normal_(module.weight, mean=0.0, std=0.02)
-
+    #⭐
     def _prepare_attention_mask(self, attention_mask: Optional[torch.Tensor], tokens: torch.Tensor) -> Optional[torch.Tensor]:
         if attention_mask is None:
             return None
+        # 压扁回[batch_size, seq_len]
         if attention_mask.dim() == 4:
             attention_mask = attention_mask[:, 0, 0, :]
         elif attention_mask.dim() == 3:
@@ -382,13 +383,13 @@ class Transformer(PreTrainedModel):
             attention_mask: Optional[torch.Tensor],
             pad_token_id: int
     ) -> Tuple[torch.Tensor, Optional[torch.Tensor]]:
-        if attention_mask is None or attention_mask.all():
+        if attention_mask is None or attention_mask.all():#都是True
             return idx, attention_mask
 
         bsz = idx.size(0)
-        lengths = attention_mask.long().sum(dim=1)
-        max_len = max(int(lengths.max().item()), 1)
-        packed_idx = idx.new_full((bsz, max_len), pad_token_id)
+        lengths = attention_mask.long().sum(dim=1)#dim=1按行求和，得到每行的有效长度
+        max_len = max(int(lengths.max().item()), 1)#.item矩阵变元素
+        packed_idx = idx.new_full((bsz, max_len), pad_token_id)#保证新建的张量和idx在同一个设备上，并且数据类型相同
         packed_mask = attention_mask.new_zeros((bsz, max_len), dtype=torch.bool)
 
         for row in range(bsz):
@@ -396,7 +397,7 @@ class Transformer(PreTrainedModel):
             if valid_len <= 0:
                 continue
             valid_tokens = idx[row][attention_mask[row]]
-            packed_idx[row, max_len - valid_len:] = valid_tokens
+            packed_idx[row, max_len - valid_len:] = valid_tokens#完成右对齐
             packed_mask[row, max_len - valid_len:] = True
 
         return packed_idx, packed_mask
@@ -435,7 +436,7 @@ class Transformer(PreTrainedModel):
         if targets is not None:
             # 如果给定了目标，计算损失
             logits = self.output(h)
-            ignore_index = self.args.pad_token_id if self.args.pad_token_id is not None else 0
+            ignore_index = self.args.pad_token_id if self.args.pad_token_id is not None else 0#pad_token_id是一个特殊的token ID，表示填充位置，在计算损失时会被忽略
             if torch.any(targets == -100):
                 ignore_index = -100
             self.last_loss = F.cross_entropy(
@@ -451,7 +452,7 @@ class Transformer(PreTrainedModel):
             else:
                 full_logits = self.output(h)
                 last_token_pos = attention_mask.long().sum(dim=1).clamp(min=1) - 1
-                logits = full_logits[torch.arange(_bsz, device=tokens.device), last_token_pos].unsqueeze(1)
+                logits = full_logits[torch.arange(_bsz, device=tokens.device), last_token_pos].unsqueeze(1)#unsequeze(1)在第1维添加一个维度，使得logits的形状为[batch_size, 1, vocab_size]
             self.last_loss = None
 
         # 设置输出
@@ -464,10 +465,10 @@ class Transformer(PreTrainedModel):
     def generate(
             self,
             idx,
-            stop_id=None,
+            stop_id=None,#生成过程中遇到stop_id就停止生成
             max_new_tokens=256,
-            temperature=1.0,
-            top_k=None,
+            temperature=1.0,#控制生成文本的随机性，temperature越高，生成的文本越随机；temperature越低，生成的文本越确定。
+            top_k=None,#控制生成文本的多样性，top_k越小，生成的文本越确定；top_k越大，生成的文本越随机。
             attention_mask: Optional[torch.Tensor] = None,
             pad_token_id: Optional[int] = None
     ):
@@ -476,26 +477,27 @@ class Transformer(PreTrainedModel):
         在 model.eval() 模式下运行。效率较低的采样版本，没有使用键k/v cache。
         """
         if pad_token_id is None:
+            #pad_token_id是一个特殊的token ID，用于填充已经完成生成的序列的位置，优先使用pad_token_id
             pad_token_id = self.args.pad_token_id if self.args.pad_token_id is not None else 0
         attention_mask = self._prepare_attention_mask(attention_mask, idx)
         idx, attention_mask = self._left_pad_by_attention_mask(idx, attention_mask, pad_token_id)
 
-        finished = torch.zeros(idx.size(0), dtype=torch.bool, device=idx.device)
+        finished = torch.zeros(idx.size(0), dtype=torch.bool, device=idx.device)#布尔张量(bsz,)，表示每个序列是否已经生成完成，初始值为False
         index = idx.shape[1]
         for _ in range(max_new_tokens):
             # 如果序列上下文过长，截断它到最大长度
-            idx_cond = idx if idx.size(1) <= self.args.max_seq_len else idx[:, -self.args.max_seq_len:]
+            idx_cond = idx if idx.size(1) <= self.args.max_seq_len else idx[:, -self.args.max_seq_len:]#从倒数512到最后
             mask_cond = None
             if attention_mask is not None:
                 mask_cond = attention_mask if attention_mask.size(1) <= self.args.max_seq_len else attention_mask[:, -self.args.max_seq_len:]
             
             # 前向传播获取序列中最后一个位置的 logits
-            logits = self(idx_cond, attention_mask=mask_cond).logits
+            logits = self(idx_cond, attention_mask=mask_cond).logits#相当于调用了forward函数，通过self.OUT来获取logits
             logits = logits[:, -1, :] # 只保留最后一个时间步的输出
             
             if temperature == 0.0:
                 # 选择最有可能的索引
-                _, idx_next = torch.topk(logits, k=1, dim=-1)
+                _, idx_next = torch.topk(logits, k=1, dim=-1)#indx_next的形状为(bsz,1)
             else:
                 # 缩放 logits 并应用 softmax
                 logits = logits / temperature
@@ -503,19 +505,21 @@ class Transformer(PreTrainedModel):
                     v, _ = torch.topk(logits, min(top_k, logits.size(-1)))
                     logits[logits < v[:, [-1]]] = -float('Inf')
                 probs = F.softmax(logits, dim=-1)
-                idx_next = torch.multinomial(probs, num_samples=1)
+                idx_next = torch.multinomial(probs, num_samples=1)#multinomial函数根据概率分布随机采样，返回采样的索引
 
+            # 更新 finished 标志，如果生成的索引等于 stop_id，则标记为完成
             prev_finished = finished.clone()
             if stop_id is not None:
                 if prev_finished.any():
+                    #fill_token是一个特殊的token ID，用于填充已经完成生成的序列的位置，优先使用pad_token_id，如果没有指定，则使用stop_id
                     fill_token = pad_token_id if pad_token_id is not None else stop_id
-                    idx_next = torch.where(prev_finished[:, None], torch.full_like(idx_next, fill_token), idx_next)
-                finished = prev_finished | idx_next[:, 0].eq(stop_id)
+                    idx_next = torch.where(prev_finished[:, None], torch.full_like(idx_next, fill_token), idx_next)#indx_next的形状为(bsz,1)
+                finished = prev_finished | idx_next[:, 0].eq(stop_id)#.eq就是equal
 
             # 将采样的索引添加到序列中并继续
-            idx = torch.cat((idx, idx_next), dim=1)
+            idx = torch.cat((idx, idx_next), dim=1)#.cat()连接两个张量，这里将新生成的token索引添加到原始输入序列的末尾
             if attention_mask is not None:
-                next_mask = torch.ones((attention_mask.size(0), 1), dtype=attention_mask.dtype, device=attention_mask.device)
+                next_mask = torch.ones((attention_mask.size(0), 1), dtype=attention_mask.dtype, device=attention_mask.device)#形状为(bsz,1)
                 if prev_finished.any():
                     next_mask[prev_finished] = False
                 attention_mask = torch.cat((attention_mask, next_mask), dim=1)
@@ -557,10 +561,8 @@ class Transformer(PreTrainedModel):
         if top_k is not None:
             v, _ = torch.topk(logits, min(top_k, logits.size(-1)))
             # 将不在 top-k 内的 logits 设为负无穷
-            logits[logits < v[:, [-1]]] = -float('Inf')
-
-        # 计算概率并采样
-        probs = F.softmax(logits, dim=-1)
+            logits[logits < v[:, [-1]]] = -float('Inf')#v矩阵(batch_size, top_k)
+        probs = F.softmax(logits, dim=-1)#返回形状(batch_size, vocab_size)
         idx_next = torch.multinomial(probs, num_samples=1)
         return idx_next
 
