@@ -17,12 +17,12 @@ random.seed(42)
 def read_texts_from_jsonl(file_path: str) -> Generator[str, None, None]:
     """读取JSONL文件并安全提取文本数据"""
     with open(file_path, 'r', encoding='utf-8') as f:
-        for line_num, line in enumerate(f, 1):
+        for line_num, line in enumerate(f, 1):#顺序是行号，内容
             try:
                 data = json.loads(line)
                 if 'text' not in data:
-                    raise KeyError(f"Missing 'text' field in line {line_num}")
-                yield data['text']
+                    raise KeyError(f"Missing 'text' field in line {line_num}")#raise关键字抛出异常，KeyError是一个内置异常类型，表示键错误，即在字典中访问了不存在的键。
+                yield data['text']#yield关键字用于定义生成器函数，生成器是一种特殊类型的迭代器，可以在函数中使用yield语句来返回一个值，并在下一次调用时从上次返回的位置继续执行。这里的yield data['text']表示每次迭代时返回data字典中的'text'字段的值。
             except json.JSONDecodeError:
                 print(f"Error decoding JSON in line {line_num}")
                 continue
@@ -43,7 +43,7 @@ def create_tokenizer_config(save_dir: str) -> None:
         "model_max_length": 1000000000000000019884624838656,
         "clean_up_tokenization_spaces": False,
         "tokenizer_class": "PreTrainedTokenizerFast",
-        "chat_template": (
+        "chat_template": (#这是一个字符串模板，用于生成聊天提示。它使用了Jinja2模板语法，可以根据输入的消息列表动态生成提示文本。
             "{% for message in messages %}"
             "{% if message['role'] == 'system' %}"
             "<|im_start|>system\n{{ message['content'] }}<|im_end|>\n"
@@ -76,7 +76,7 @@ def create_tokenizer_config(save_dir: str) -> None:
 
 def train_tokenizer(data_path: str, save_dir: str, vocab_size: int = 8192) -> None:
     """训练并保存自定义tokenizer"""
-    os.makedirs(save_dir, exist_ok=True)
+    os.makedirs(save_dir, exist_ok=True)#exist_ok=True参数表示如果目录已经存在，则不会抛出异常
     
     # 初始化tokenizer
     tokenizer = Tokenizer(models.BPE(unk_token="<unk>"))
@@ -158,7 +158,7 @@ def eval_tokenizer(tokenizer_path: str) -> None:
 
     # 测试编码解码
     print("\n=== 编码解码测试 ===")
-    encoded = tokenizer(prompt, truncation=True, max_length=256)
+    encoded = tokenizer(prompt, truncation=True, max_length=256)#truncation表示如果输入文本超过max_length指定的长度，则会被截断
     decoded = tokenizer.decode(encoded["input_ids"], skip_special_tokens=False)
     print("Decoded text matches original:", decoded == prompt)
 

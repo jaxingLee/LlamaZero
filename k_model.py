@@ -513,16 +513,21 @@ class Transformer(PreTrainedModel):
                 if prev_finished.any():
                     #fill_token是一个特殊的token ID，用于填充已经完成生成的序列的位置，优先使用pad_token_id，如果没有指定，则使用stop_id
                     fill_token = pad_token_id if pad_token_id is not None else stop_id
+                    #where(条件,A,B)，如果满足条件，就取A的值；如果不满足条件，就取B的值
+                    # [ True ]  # 第1句：已完结       [ 898 ]  # 模型瞎猜的，因为第1句其实早结束了       [  0  ]  
+                    # [ False]  # 第2句：还在写       [ 223 ]  # 第2句的有效新词                       [ 223 ]  
+                    # [ False]  # 第3句：还在写       [ 567 ]  # 第3句的有效新词                       [ 567 ] 
+                    # [ True ]  # 第4句：已完结       [ 102 ]  # 模型瞎猜的                            [  0  ]
                     idx_next = torch.where(prev_finished[:, None], torch.full_like(idx_next, fill_token), idx_next)#indx_next的形状为(bsz,1)
                 finished = prev_finished | idx_next[:, 0].eq(stop_id)#.eq就是equal
 
             # 将采样的索引添加到序列中并继续
             idx = torch.cat((idx, idx_next), dim=1)#.cat()连接两个张量，这里将新生成的token索引添加到原始输入序列的末尾
             if attention_mask is not None:
-                next_mask = torch.ones((attention_mask.size(0), 1), dtype=attention_mask.dtype, device=attention_mask.device)#形状为(bsz,1)
+                next_mask = torch.ones((attention_mask.size(0), 1), dtype=attention_mask.dtype, device=attention_mask.device)#形状为(bsz,1)，默认全为True
                 if prev_finished.any():
                     next_mask[prev_finished] = False
-                attention_mask = torch.cat((attention_mask, next_mask), dim=1)
+                attention_mask = torch.cat((attention_mask, next_mask), dim=1)#列向量拼接到矩阵的末尾，更新attention_mask的形状为(bsz, seq_len+1)
 
             if stop_id is not None and finished.all():
                 break

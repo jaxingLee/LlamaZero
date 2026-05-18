@@ -15,17 +15,19 @@ def split_text(text, chunk_size=512):
     """将文本按指定长度切分成块"""
     return [text[i:i+chunk_size] for i in range(0, len(text), chunk_size)]
 
+#将f中的每一行读取出来，切割处理后写入pretrain中
 with open(output_pretrain_data, 'a', encoding='utf-8') as pretrain:
     with open(pretrain_data, 'r', encoding='utf-8') as f:
         data = f.readlines()
         for line in tqdm(data, desc=f"Processing lines in {pretrain_data}", leave=False):  # 添加行级别的进度条
-            line = json.loads(line)
+            line = json.loads(line)#将字符串解析为字典对象
             text = line['text']
             chunks = split_text(text)
             for chunk in chunks:
+                #dumps函数将字典对象转换为字符串，ensure_ascii=False表示输出的字符串中可以包含非ASCII字符
                 pretrain.write(json.dumps({'text': chunk}, ensure_ascii=False) + '\n')
 
-# 2 处理SFT数据
+# 2 处理SFT数据，STF=Supervised Fine-Tuning
 def convert_message(data):
     """
     将原始数据转换为标准格式

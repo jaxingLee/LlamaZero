@@ -25,13 +25,13 @@ def Logger(content):
     """日志记录器"""
     print(content)
 
-def get_lr(it, all):
+def get_lr(it, all):#it是当前迭代次数，all是总迭代次数
     """获取学习率"""
     # 1) linear warmup for warmup_iters steps
     # 1) 预热迭代的线性预热
-    warmup_iters = args.warmup_iters
-    lr_decay_iters = all
-    min_lr = args.learning_rate / 10
+    warmup_iters = args.warmup_iters#预热迭代次数
+    lr_decay_iters = all#学习率衰减迭代次数，默认总迭代次数
+    min_lr = args.learning_rate / 10#最小学习率，默认是初始学习率的十分之一
 
     if it < warmup_iters:
         return args.learning_rate * it / warmup_iters
@@ -58,25 +58,26 @@ def train_epoch(epoch):
 
         # 获取学习率并更新优化器
         lr = get_lr(epoch * iter_per_epoch + step, args.epochs * iter_per_epoch)
+        #optimizer.param_groups是一个列表，每个元素都是一个字典，包含了优化器的参数设置，如学习率、权重衰减等
         for param_group in optimizer.param_groups:
             param_group['lr'] = lr
 
         # 前向传播
-        with ctx:
+        with ctx:#with关键字表示进入一个上下文管理器
             out = model(X, Y)
-            loss = out.last_loss / args.accumulation_steps
-            loss_mask = loss_mask.view(-1)
+            loss = out.last_loss / args.accumulation_steps  #accumulation_steps表示每多少步进行一次权重更新
+            loss_mask = loss_mask.view(-1)#将矩阵展平为一维向量
             loss = torch.sum(loss * loss_mask) / loss_mask.sum()
 
         # 反向传播
-        scaler.scale(loss).backward()
+        scaler.scale(loss).backward()#先扩大loss值以利用混合精度训练的优势，然后进行反向传播计算梯度
 
         # 更新权重
         if (step + 1) % args.accumulation_steps == 0:
-            scaler.unscale_(optimizer)
-            torch.nn.utils.clip_grad_norm_(model.parameters(), args.grad_clip)
+            scaler.unscale_(optimizer)#还原被缩放的梯度，使其恢复到原来的范围，以便进行梯度裁剪
+            torch.nn.utils.clip_grad_norm_(model.parameters(), args.grad_clip)#对模型参数的梯度进行裁剪，防止梯度爆炸，args.grad_clip是一个阈值，表示梯度的最大范数
 
-            scaler.step(optimizer)
+            scaler.step(optimizer)#更新模型权重
             scaler.update()
 
             optimizer.zero_grad(set_to_none=True)
@@ -90,7 +91,7 @@ def train_epoch(epoch):
                     args.epochs,
                     step,
                     iter_per_epoch,
-                    loss.item() * args.accumulation_steps,
+                    loss.item() * args.accumulation_steps,#item函数用于获取张量中的单个元素
                     optimizer.param_groups[-1]['lr'],
                     spend_time / (step + 1) * iter_per_epoch // 60 - spend_time // 60))
             if args.use_swanlab:
@@ -123,7 +124,7 @@ def init_model():
     """初始化模型"""
     def count_parameters(model):
         """计算模型参数量"""
-        return sum(p.numel() for p in model.parameters() if p.requires_grad)
+        return sum(p.numel() for p in model.parameters() if p.requires_grad)#requires_grad表示这个参数需要计算梯度，也就是需要更新的参数
 
     # 加载分词器
     tokenizer = AutoTokenizer.from_pretrained('./tokenizer_k/')
@@ -139,13 +140,13 @@ def init_model():
     unwanted_prefix = '_orig_mod.'
     for k, v in list(state_dict.items()):
         if k.startswith(unwanted_prefix):
-            state_dict[k[len(unwanted_prefix):]] = state_dict.pop(k)
-    model.load_state_dict(state_dict, strict=False)
+            state_dict[k[len(unwanted_prefix):]] = state_dict.pop(k)#pop()方法用于移除字典中的指定键，并返回对应的值
+    model.load_state_dict(state_dict, strict=False) #strict=False表示加载预训练权重时，如果模型结构发生了变化（例如增加了新的层），则不会报错，而是会忽略那些不匹配的权重
     
     # 多卡初始化
     num_gpus = torch.cuda.device_count()
     if num_gpus > 1:
-        Logger(f"Using {num_gpus} GPUs with DataParallel!")
+        Logger(f"Using {num_gpus} GPUs with DataParallel!")#Logger是日志记录函数，输出使用了多少GPU进行训练，并将记录日志的内容存给.log文件
         model = torch.nn.DataParallel(model)
     
     model = model.to(args.device)
@@ -202,8 +203,8 @@ if __name__ == "__main__":
     torch.manual_seed(42)
     device_type = "cuda" if "cuda" in args.device else "cpu"
 
-    # 上下文管理器
-    ctx = nullcontext() if device_type == "cpu" else torch.cuda.amp.autocast()
+    # 上下文管理器Context Manager
+    ctx = nullcontext() if device_type == "cpu" else torch.cuda.amp.autocast()#混合精度训练（AMP, Automatic Mixed Precision）
 
     # 初始化模型和分词器
     model, tokenizer = init_model()
@@ -224,6 +225,6 @@ if __name__ == "__main__":
     optimizer = optim.AdamW(model.parameters(), lr=args.learning_rate)
 
     # 开始训练
-    iter_per_epoch = len(train_loader)
+    iter_per_epoch = len(train_loader)#每轮的迭代次数
     for epoch in range(args.epochs):
         train_epoch(epoch)
